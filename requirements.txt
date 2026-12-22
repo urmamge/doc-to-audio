@@ -1,3 +1,4 @@
-edge-tts
-pypdf
-defusedxml
+# edge-tts sometimes has to change to keep up with Microsoft's service, so it can still update within 7.x
+edge-tts~=7.4
+pypdf==7.4.0
+defusedxml==0.7.1
