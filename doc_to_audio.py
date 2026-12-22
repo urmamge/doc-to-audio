@@ -29,6 +29,8 @@ QUEUE_DIR = STATE_DIR / "queue"
 LOCK_FILE = STATE_DIR / "worker.lock"
 # How long the worker waits for sibling processes to queue their files.
 GATHER_SECONDS = 1.5
+# The full path, as Windows would otherwise look for a powershell.exe in the current folder too.
+POWERSHELL = Path(os.environ["SYSTEMROOT"]) / "System32" / "WindowsPowerShell" / "v1.0" / "powershell.exe"
 
 
 class NoTextError(Exception):
@@ -150,19 +152,22 @@ def convert(path: Path, speed: float, label: str) -> Path:
 
 
 def notify(title: str, message: str) -> None:
-    def esc(s):
-        return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("'", "''")
-
-    ps = f"""
+    # The text goes in environment variables. File names can hold quotes, which would let one run commands
+    # if it was part of the script.
+    ps = r"""
 [Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType = WindowsRuntime] | Out-Null
 [Windows.Data.Xml.Dom.XmlDocument, Windows.Data.Xml.Dom.XmlDocument, ContentType = WindowsRuntime] | Out-Null
 $xml = New-Object Windows.Data.Xml.Dom.XmlDocument
-$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text>{esc(title)}</text><text>{esc(message)}</text></binding></visual></toast>')
-$app = '{{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}}\\WindowsPowerShell\\v1.0\\powershell.exe'
+$xml.LoadXml('<toast><visual><binding template="ToastGeneric"><text/><text/></binding></visual></toast>')
+$text = $xml.GetElementsByTagName('text')
+$text.Item(0).AppendChild($xml.CreateTextNode($env:DTA_TITLE)) | Out-Null
+$text.Item(1).AppendChild($xml.CreateTextNode($env:DTA_MESSAGE)) | Out-Null
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe'
 [Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier($app).Show([Windows.UI.Notifications.ToastNotification]::new($xml))
 """
     subprocess.run(
-        ["powershell", "-NoProfile", "-NonInteractive", "-Command", ps],
+        [POWERSHELL, "-NoProfile", "-NonInteractive", "-Command", ps],
+        env={**os.environ, "DTA_TITLE": title, "DTA_MESSAGE": message},
         creationflags=subprocess.CREATE_NO_WINDOW,
         check=False,
     )
